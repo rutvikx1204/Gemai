@@ -1,0 +1,1028 @@
+name: Build GemAi APK
+on:
+  workflow_dispatch:
+  push:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate GemAi Android Project
+        run: |
+          mkdir -p app/src/main/assets
+          mkdir -p app/src/main/java/com/gemai/overlay
+          mkdir -p app/src/main/res/values
+          mkdir -p app/src/main/res/xml
+          mkdir -p gradle/wrapper
+
+          cat > 'app/build.gradle.kts' <<'ORB_EOF'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+          android {
+              namespace = "com.gemai.overlay"
+              compileSdk = 34
+              defaultConfig {
+                  applicationId = "com.gemai.overlay"
+                  minSdk = 26
+                  targetSdk = 34
+                  versionCode = 1
+                  versionName = "1.0"
+              }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+          ORB_EOF
+
+          cat > 'app/src/main/AndroidManifest.xml' <<'ORB_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <application
+                  android:label="@string/app_name"
+                  android:theme="@android:style/Theme.Material.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:windowSoftInputMode="adjustResize">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+                  <service
+                      android:name=".OrbService"
+                      android:exported="false"
+                      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+                      <intent-filter>
+                          <action android:name="android.accessibilityservice.AccessibilityService" />
+                      </intent-filter>
+                      <meta-data
+                          android:name="android.accessibilityservice"
+                          android:resource="@xml/accessibility_config" />
+                  </service>
+              </application>
+          </manifest>
+          ORB_EOF
+
+          cat > 'app/src/main/assets/orb.html' <<'ORB_EOF'
+          <!DOCTYPE html>
+          <html>
+          <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <style>
+          html, body {
+              margin: 0;
+              background: transparent;
+              overflow: hidden;
+              height: 100%;
+          }
+          #bot {
+              position: fixed;
+              left: 0;
+              top: 0;
+              width: 100%;
+              height: 100%;
+          }
+          </style>
+          </head>
+          <body>
+          <canvas id="bot" width="320" height="320"></canvas>
+          <script>
+          (function() {
+              var c = document.getElementById('bot');
+              var x = c.getContext('2d');
+              var S = 320, C = 160, T = Math.PI * 2;
+              var P = [];
+              for (var i = 0; i < 42; i++) {
+                  P.push({
+                      r: 62 + Math.random() * 68,
+                      a: Math.random() * T,
+                      s: 1.5 + Math.random() * 2.2,
+                      spd: (0.0004 + Math.random() * 0.0008) * (i % 2 === 0 ? 1 : -1),
+                      phase: Math.random() * T
+                  });
+              }
+              var last = 0;
+              function frame(t) {
+                  if (t - last < 30) { requestAnimationFrame(frame); return; }
+                  last = t;
+                  x.clearRect(0, 0, S, S);
+
+                  // Soft outer aura
+                  var aura = x.createRadialGradient(C, C, 28, C, C, 128);
+                  aura.addColorStop(0, 'rgba(0, 229, 255, 0.28)');
+                  aura.addColorStop(0.5, 'rgba(16, 185, 129, 0.14)');
+                  aura.addColorStop(1, 'rgba(16, 185, 129, 0)');
+                  x.fillStyle = aura;
+                  x.beginPath();
+                  x.arc(C, C, 128, 0, T);
+                  x.fill();
+
+                  // Orbiting glow particles
+                  for (var i = 0; i < P.length; i++) {
+                      var p = P[i];
+                      var a = p.a + t * p.spd;
+                      var px = C + Math.cos(a) * p.r;
+                      var py = C + Math.sin(a) * p.r * 0.88;
+                      var alpha = 0.28 + 0.65 * Math.abs(Math.sin(t * 0.0025 + p.phase));
+                      x.fillStyle = i % 2 === 0
+                          ? 'rgba(0, 229, 255, ' + alpha.toFixed(2) + ')'
+                          : 'rgba(16, 255, 155, ' + alpha.toFixed(2) + ')';
+                      x.beginPath();
+                      x.arc(px, py, p.s, 0, T);
+                      x.fill();
+                  }
+
+                  // Outer dashed ring
+                  x.save();
+                  x.translate(C, C);
+                  x.rotate(t * 0.00045);
+                  x.strokeStyle = 'rgba(0, 229, 255, 0.72)';
+                  x.lineWidth = 2.5;
+                  x.setLineDash([40, 14, 8, 14]);
+                  x.beginPath();
+                  x.arc(0, 0, 118, 0, T);
+                  x.stroke();
+                  x.restore();
+
+                  // Inner counter-rotating arc
+                  x.save();
+                  x.translate(C, C);
+                  x.rotate(-t * 0.0012);
+                  x.strokeStyle = 'rgba(52, 211, 153, 0.92)';
+                  x.lineWidth = 4;
+                  x.setLineDash([]);
+                  x.lineCap = 'round';
+                  x.beginPath();
+                  x.arc(0, 0, 74, 0.3, 2.2);
+                  x.stroke();
+                  x.beginPath();
+                  x.arc(0, 0, 74, 3.5, 5.1);
+                  x.stroke();
+                  x.restore();
+
+                  // Breathing premium core
+                  var pulse = 44 + Math.sin(t * 0.0038) * 4;
+                  var core = x.createRadialGradient(C - 10, C - 10, 4, C, C, pulse);
+                  core.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+                  core.addColorStop(0.28, 'rgba(0, 229, 255, 0.95)');
+                  core.addColorStop(0.7, 'rgba(16, 185, 129, 0.85)');
+                  core.addColorStop(1, 'rgba(6, 78, 59, 0)');
+                  x.fillStyle = core;
+                  x.beginPath();
+                  x.arc(C, C, pulse, 0, T);
+                  x.fill();
+
+                  requestAnimationFrame(frame);
+              }
+              requestAnimationFrame(frame);
+          })();
+          </script>
+          </body>
+          </html>
+          ORB_EOF
+
+          cat > 'app/src/main/java/com/gemai/overlay/MainActivity.kt' <<'ORB_EOF'
+          package com.gemai.overlay
+
+          import android.app.Activity
+          import android.content.Context
+          import android.content.Intent
+          import android.graphics.Color
+          import android.graphics.Typeface
+          import android.graphics.drawable.GradientDrawable
+          import android.os.Bundle
+          import android.provider.Settings
+          import android.text.InputType
+          import android.util.TypedValue
+          import android.widget.Button
+          import android.widget.EditText
+          import android.widget.LinearLayout
+          import android.widget.ScrollView
+          import android.widget.TextView
+          import android.widget.Toast
+
+          class MainActivity : Activity() {
+              private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+              private fun cardBg(fill: String, stroke: String, radiusDp: Int): GradientDrawable {
+                  return GradientDrawable().apply {
+                      setColor(Color.parseColor(fill))
+                      setStroke(dp(1), Color.parseColor(stroke))
+                      cornerRadius = dp(radiusDp).toFloat()
+                  }
+              }
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  window.statusBarColor = Color.parseColor("#080C14")
+                  window.navigationBarColor = Color.parseColor("#080C14")
+
+                  val sp = getSharedPreferences("gemai_cfg", Context.MODE_PRIVATE)
+
+                  val sv = ScrollView(this).apply {
+                      setBackgroundColor(Color.parseColor("#080C14"))
+                  }
+                  val root = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(dp(20), dp(28), dp(20), dp(28))
+                  }
+
+                  val badge = TextView(this).apply {
+                      text = "GEMINI AI OVERLAY"
+                      setTextColor(Color.parseColor("#00E5FF"))
+                      setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                      typeface = Typeface.DEFAULT_BOLD
+                      letterSpacing = 0.12f
+                  }
+
+                  val title = TextView(this).apply {
+                      text = "GemAi"
+                      setTextColor(Color.WHITE)
+                      setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
+                      typeface = Typeface.DEFAULT_BOLD
+                      setPadding(0, dp(4), 0, dp(4))
+                  }
+
+                  val subtitle = TextView(this).apply {
+                      text = "Screen par ek tap mein smart jawab — smooth, fast aur premium dark glass UI."
+                      setTextColor(Color.parseColor("#94A3B8"))
+                      setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                      setPadding(0, 0, 0, dp(20))
+                  }
+
+                  // API Key Card
+                  val keyCard = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      background = cardBg("#111827", "#1F2937", 18)
+                      setPadding(dp(16), dp(16), dp(16), dp(16))
+                  }
+
+                  val keyLabel = TextView(this).apply {
+                      text = "Gemini API Key"
+                      setTextColor(Color.parseColor("#E2E8F0"))
+                      setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                      typeface = Typeface.DEFAULT_BOLD
+                      setPadding(0, 0, 0, dp(8))
+                  }
+
+                  val keyInput = EditText(this).apply {
+                      hint = "AIzaSy... yahan paste karein"
+                      setHintTextColor(Color.parseColor("#64748B"))
+                      setTextColor(Color.WHITE)
+                      setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                      inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                      background = cardBg("#0B1120", "#334155", 12)
+                      setPadding(dp(14), dp(12), dp(14), dp(12))
+                      setText(sp.getString("key", ""))
+                  }
+
+                  val saveBtn = Button(this).apply {
+                      text = "Key Save Karein"
+                      setTextColor(Color.parseColor("#041016"))
+                      setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                      typeface = Typeface.DEFAULT_BOLD
+                      isAllCaps = false
+                      background = cardBg("#00E5FF", "#00E5FF", 12)
+                      val lp = LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT,
+                          dp(46)
+                      )
+                      lp.topMargin = dp(12)
+                      layoutParams = lp
+                      setOnClickListener {
+                          val k = keyInput.text.toString().trim()
+                          sp.edit().putString("key", k).remove("models_cache").remove("models_ts").apply()
+                          Toast.makeText(this@MainActivity, if (k.isNotEmpty()) "API key save ho gayi ✓" else "Key clear ho gayi", Toast.LENGTH_SHORT).show()
+                      }
+                  }
+
+                  keyCard.addView(keyLabel)
+                  keyCard.addView(keyInput)
+                  keyCard.addView(saveBtn)
+
+                  // Accessibility Card
+                  val accCard = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      background = cardBg("#111827", "#1F2937", 18)
+                      setPadding(dp(16), dp(16), dp(16), dp(16))
+                      val lp = LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT,
+                          LinearLayout.LayoutParams.WRAP_CONTENT
+                      )
+                      lp.topMargin = dp(14)
+                      layoutParams = lp
+                  }
+
+                  val accTitle = TextView(this).apply {
+                      text = "Floating Orb Activate Karein"
+                      setTextColor(Color.parseColor("#E2E8F0"))
+                      setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                      typeface = Typeface.DEFAULT_BOLD
+                  }
+
+                  val accDesc = TextView(this).apply {
+                      text = "Settings mein jaakar GemAi ko Accessibility service ke roop mein ON karein. Orb par tap karte hi screen analyze hogi."
+                      setTextColor(Color.parseColor("#94A3B8"))
+                      setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                      setPadding(0, dp(6), 0, dp(12))
+                  }
+
+                  val accBtn = Button(this).apply {
+                      text = "Accessibility Settings Kholein"
+                      setTextColor(Color.parseColor("#ECFDF5"))
+                      setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                      typeface = Typeface.DEFAULT_BOLD
+                      isAllCaps = false
+                      background = cardBg("#059669", "#10B981", 12)
+                      val lp = LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT,
+                          dp(46)
+                      )
+                      layoutParams = lp
+                      setOnClickListener {
+                          startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                      }
+                  }
+
+                  accCard.addView(accTitle)
+                  accCard.addView(accDesc)
+                  accCard.addView(accBtn)
+
+                  // Quick Tips Card
+                  val tipsCard = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      background = cardBg("#0F172A", "#1E293B", 18)
+                      setPadding(dp(16), dp(14), dp(16), dp(14))
+                      val lp = LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT,
+                          LinearLayout.LayoutParams.WRAP_CONTENT
+                      )
+                      lp.topMargin = dp(14)
+                      layoutParams = lp
+                  }
+
+                  val tips = TextView(this).apply {
+                      text = "Kaise use karein\n• Orb par TAP: poori screen ke smart cards\n• Orb ko DRAG: screen par kahin bhi rakhein\n• Neeche box mein sawal type karke seedha poochein\n• Privacy: tap karne par hi screenshot Gemini ko jata hai"
+                      setTextColor(Color.parseColor("#CBD5E1"))
+                      setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                      setLineSpacing(dp(4).toFloat(), 1.0f)
+                  }
+                  tipsCard.addView(tips)
+
+                  root.addView(badge)
+                  root.addView(title)
+                  root.addView(subtitle)
+                  root.addView(keyCard)
+                  root.addView(accCard)
+                  root.addView(tipsCard)
+
+                  sv.addView(root)
+                  setContentView(sv)
+              }
+          }
+          ORB_EOF
+
+          cat > 'app/src/main/java/com/gemai/overlay/OrbService.kt' <<'ORB_EOF'
+          package com.gemai.overlay
+
+          import android.accessibilityservice.AccessibilityService
+          import android.accessibilityservice.AccessibilityService.ScreenshotResult
+          import android.accessibilityservice.AccessibilityService.TakeScreenshotCallback
+          import android.content.Context
+          import android.graphics.Bitmap
+          import android.graphics.Color
+          import android.graphics.PixelFormat
+          import android.graphics.Typeface
+          import android.graphics.drawable.GradientDrawable
+          import android.os.Build
+          import android.os.Handler
+          import android.os.Looper
+          import android.util.Base64
+          import android.util.TypedValue
+          import android.view.Display
+          import android.view.Gravity
+          import android.view.MotionEvent
+          import android.view.View
+          import android.view.WindowManager
+          import android.view.accessibility.AccessibilityEvent
+          import android.view.accessibility.AccessibilityNodeInfo
+          import android.view.inputmethod.EditorInfo
+          import android.view.inputmethod.InputMethodManager
+          import android.webkit.WebView
+          import android.widget.EditText
+          import android.widget.LinearLayout
+          import android.widget.TextView
+          import org.json.JSONArray
+          import org.json.JSONObject
+          import java.io.ByteArrayOutputStream
+          import java.net.HttpURLConnection
+          import java.net.URL
+          import java.util.concurrent.Executor
+
+          class OrbService : AccessibilityService() {
+
+              private val handler = Handler(Looper.getMainLooper())
+              private lateinit var wm: WindowManager
+              private var orb: WebView? = null
+              private var inputView: View? = null
+              private var inputLp: WindowManager.LayoutParams? = null
+              private var inputEt: EditText? = null
+              private val boxes = ArrayList<View>()
+              private var busy = false
+              private var gen = 0
+
+              private val accentCyan = Color.parseColor("#00E5FF")
+              private val accentMint = Color.parseColor("#34D399")
+              private val textPrimary = Color.parseColor("#F1F5F9")
+              private val textMuted = Color.parseColor("#94A3B8")
+
+              private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+              override fun onServiceConnected() {
+                  super.onServiceConnected()
+                  wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+                  showOrb()
+              }
+
+              private fun glassCardBg(strokeColor: Int = accentCyan, radiusDp: Int = 14): GradientDrawable {
+                  return GradientDrawable().apply {
+                      setColor(Color.parseColor("#E60F172A"))
+                      setStroke(dp(1), Color.argb(170, Color.red(strokeColor), Color.green(strokeColor), Color.blue(strokeColor)))
+                      cornerRadius = dp(radiusDp).toFloat()
+                  }
+              }
+
+              private fun showOrb() {
+                  val lp = WindowManager.LayoutParams(
+                      dp(96), dp(96),
+                      WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                          WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                      PixelFormat.TRANSLUCENT
+                  )
+                  lp.gravity = Gravity.TOP or Gravity.START
+                  lp.x = dp(24)
+                  lp.y = dp(320)
+
+                  val v = WebView(this)
+                  v.setBackgroundColor(Color.TRANSPARENT)
+                  v.settings.javaScriptEnabled = true
+                  v.loadUrl("file:///android_asset/orb.html")
+
+                  var sx = 0f
+                  var sy = 0f
+                  var ox = 0
+                  var oy = 0
+                  var t0 = 0L
+                  var moved = false
+                  v.setOnTouchListener { view, e ->
+                      when (e.actionMasked) {
+                          MotionEvent.ACTION_DOWN -> {
+                              sx = e.rawX
+                              sy = e.rawY
+                              ox = lp.x
+                              oy = lp.y
+                              t0 = System.currentTimeMillis()
+                              moved = false
+                          }
+                          MotionEvent.ACTION_MOVE -> {
+                              val dx = (e.rawX - sx).toInt()
+                              val dy = (e.rawY - sy).toInt()
+                              if (Math.abs(dx) + Math.abs(dy) > dp(8)) moved = true
+                              if (moved) {
+                                  lp.x = ox + dx
+                                  lp.y = oy + dy
+                                  try { wm.updateViewLayout(view, lp) } catch (_: Exception) {}
+                              }
+                          }
+                          MotionEvent.ACTION_UP -> {
+                              if (!moved && System.currentTimeMillis() - t0 < 550) onOrbTap()
+                          }
+                      }
+                      true
+                  }
+                  orb = v
+                  wm.addView(v, lp)
+              }
+
+              private fun showInput() {
+                  if (inputView != null) return
+                  val sw = resources.displayMetrics.widthPixels
+
+                  val row = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
+                      setPadding(dp(14), dp(8), dp(10), dp(8))
+                      background = glassCardBg(accentCyan, 20)
+                      elevation = dp(8).toFloat()
+                  }
+
+                  val et = EditText(this).apply {
+                      hint = "Screen ke baare mein pucho..."
+                      setHintTextColor(textMuted)
+                      setTextColor(textPrimary)
+                      setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                      setSingleLine(true)
+                      imeOptions = EditorInfo.IME_ACTION_SEND
+                      background = null
+                      setOnTouchListener { _, ev ->
+                          if (ev.action == MotionEvent.ACTION_DOWN) setInputFocusable(true)
+                          false
+                      }
+                      setOnEditorActionListener { _, actionId, _ ->
+                          if (actionId == EditorInfo.IME_ACTION_SEND) {
+                              sendQuestion()
+                              true
+                          } else {
+                              false
+                          }
+                      }
+                  }
+
+                  val send = TextView(this).apply {
+                      text = "➤"
+                      setTextColor(accentCyan)
+                      setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+                      setPadding(dp(12), dp(4), dp(10), dp(4))
+                      setOnClickListener { sendQuestion() }
+                  }
+
+                  val close = TextView(this).apply {
+                      text = "✕"
+                      setTextColor(textMuted)
+                      setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                      setPadding(dp(6), dp(4), dp(6), dp(4))
+                      setOnClickListener { hideInput() }
+                  }
+
+                  row.addView(et, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                  row.addView(send, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+                  row.addView(close, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+                  val lp = WindowManager.LayoutParams(
+                      sw - dp(20), WindowManager.LayoutParams.WRAP_CONTENT,
+                      WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                          WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                      PixelFormat.TRANSLUCENT
+                  )
+                  lp.gravity = Gravity.BOTTOM or Gravity.START
+                  lp.x = dp(10)
+                  lp.y = dp(16)
+                  lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+
+                  inputView = row
+                  inputLp = lp
+                  inputEt = et
+                  wm.addView(row, lp)
+              }
+
+              private fun hideInput() {
+                  lockInput()
+                  inputView?.let { try { wm.removeView(it) } catch (_: Exception) {} }
+                  inputView = null
+                  inputLp = null
+                  inputEt = null
+              }
+
+              private fun setInputFocusable(on: Boolean) {
+                  val lp = inputLp ?: return
+                  val v = inputView ?: return
+                  lp.flags = if (on) {
+                      WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                  } else {
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                  }
+                  try { wm.updateViewLayout(v, lp) } catch (_: Exception) {}
+                  if (on) {
+                      handler.postDelayed({
+                          val et = inputEt
+                          if (et != null) {
+                              et.requestFocus()
+                              val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                              imm.showSoftInput(et, InputMethodManager.SHOW_IMPLICIT)
+                          }
+                      }, 120)
+                  }
+              }
+
+              private fun lockInput() {
+                  val et = inputEt ?: return
+                  try {
+                      val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                      imm.hideSoftInputFromWindow(et.windowToken, 0)
+                  } catch (_: Exception) {}
+                  et.clearFocus()
+                  setInputFocusable(false)
+              }
+
+              private fun sendQuestion() {
+                  if (busy) return
+                  val et = inputEt ?: return
+                  val q = et.text.toString().trim()
+                  if (q.isEmpty()) return
+                  et.setText("")
+                  startAsk(q)
+              }
+
+              private fun onOrbTap() {
+                  if (busy) return
+                  showInput()
+                  startAsk(null)
+              }
+
+              private fun addBox(text: String, i: Int, isStatus: Boolean = false) {
+                  val sw = resources.displayMetrics.widthPixels
+                  val bw = minOf(dp(260), (sw * 0.68).toInt())
+
+                  val row = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      background = glassCardBg(if (isStatus) accentMint else accentCyan, 14)
+                      setPadding(dp(12), dp(8), dp(6), dp(8))
+                      alpha = 0f
+                      translationY = dp(8).toFloat()
+                  }
+
+                  val tv = TextView(this).apply {
+                      this.text = text
+                      setTextColor(if (isStatus) accentMint else textPrimary)
+                      setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                      setLineSpacing(dp(2).toFloat(), 1.0f)
+                      if (isStatus) typeface = Typeface.DEFAULT_BOLD
+                  }
+
+                  val closeBtn = TextView(this).apply {
+                      this.text = "✕"
+                      setTextColor(textMuted)
+                      setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                      setPadding(dp(10), dp(0), dp(6), dp(4))
+                  }
+
+                  row.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                  row.addView(closeBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+                  val lp = WindowManager.LayoutParams(
+                      bw, WindowManager.LayoutParams.WRAP_CONTENT,
+                      WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                          WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                      PixelFormat.TRANSLUCENT
+                  )
+                  lp.gravity = Gravity.TOP or Gravity.START
+                  lp.x = if (i % 2 == 0) dp(10) else sw - bw - dp(10)
+                  lp.y = dp(92) + (i % 6) * dp(78) + (i / 6) * dp(22)
+
+                  closeBtn.setOnClickListener {
+                      try { wm.removeView(row) } catch (_: Exception) {}
+                      boxes.remove(row)
+                  }
+
+                  var sx = 0f
+                  var sy = 0f
+                  var ox = 0
+                  var oy = 0
+                  row.setOnTouchListener { v, e ->
+                      when (e.actionMasked) {
+                          MotionEvent.ACTION_DOWN -> {
+                              sx = e.rawX
+                              sy = e.rawY
+                              ox = lp.x
+                              oy = lp.y
+                          }
+                          MotionEvent.ACTION_MOVE -> {
+                              lp.x = ox + (e.rawX - sx).toInt()
+                              lp.y = oy + (e.rawY - sy).toInt()
+                              try { wm.updateViewLayout(v, lp) } catch (_: Exception) {}
+                          }
+                      }
+                      true
+                  }
+
+                  wm.addView(row, lp)
+                  boxes.add(row)
+                  row.animate().alpha(1f).translationY(0f).setDuration(200).start()
+              }
+
+              private fun clearBoxes() {
+                  for (b in ArrayList(boxes)) {
+                      try { wm.removeView(b) } catch (_: Exception) {}
+                  }
+                  boxes.clear()
+              }
+
+              private fun setOverlaysVisible(show: Boolean) {
+                  val vis = if (show) View.VISIBLE else View.INVISIBLE
+                  orb?.visibility = vis
+                  inputView?.visibility = vis
+                  for (b in boxes) b.visibility = vis
+              }
+
+              private fun startAsk(q: String?) {
+                  busy = true
+                  gen++
+                  lockInput()
+                  clearBoxes()
+                  setOverlaysVisible(false)
+                  handler.postDelayed({
+                      val root = rootInActiveWindow
+                      val pkg = root?.packageName?.toString() ?: ""
+                      val sb = StringBuilder()
+                      collect(root, sb, 0)
+                      capture(pkg, sb.toString(), q)
+                  }, 320)
+              }
+
+              private fun capture(pkg: String, text: String, q: String?) {
+                  if (Build.VERSION.SDK_INT < 30) {
+                      finish(pkg, text, null, q)
+                      return
+                  }
+                  try {
+                      takeScreenshot(
+                          Display.DEFAULT_DISPLAY,
+                          Executor { r -> handler.post(r) },
+                          object : TakeScreenshotCallback {
+                              override fun onSuccess(screenshot: ScreenshotResult) {
+                                  var b64: String? = null
+                                  var bmp: Bitmap? = null
+                                  var sc: Bitmap? = null
+                                  try {
+                                      val hw = Bitmap.wrapHardwareBuffer(screenshot.hardwareBuffer, screenshot.colorSpace)
+                                      if (hw != null) {
+                                          bmp = hw.copy(Bitmap.Config.ARGB_8888, false)
+                                          val w = 720
+                                          val h = (bmp.height * (w.toFloat() / bmp.width)).toInt().coerceAtLeast(1)
+                                          sc = Bitmap.createScaledBitmap(bmp, w, h, true)
+                                          val bo = ByteArrayOutputStream()
+                                          sc.compress(Bitmap.CompressFormat.JPEG, 72, bo)
+                                          b64 = Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP)
+                                      }
+                                  } catch (_: Exception) {
+                                  } finally {
+                                      try { if (sc != null && sc !== bmp) sc.recycle() } catch (_: Exception) {}
+                                      try { bmp?.recycle() } catch (_: Exception) {}
+                                      try { screenshot.hardwareBuffer.close() } catch (_: Exception) {}
+                                  }
+                                  finish(pkg, text, b64, q)
+                              }
+
+                              override fun onFailure(errorCode: Int) {
+                                  finish(pkg, text, null, q)
+                              }
+                          }
+                      )
+                  } catch (_: Exception) {
+                      finish(pkg, text, null, q)
+                  }
+              }
+
+              private fun finish(pkg: String, text: String, img: String?, q: String?) {
+                  setOverlaysVisible(true)
+                  addBox("● Screen analyze ho rahi hai...", 0, isStatus = true)
+                  val g = gen
+                  Thread {
+                      val reply = askAI(pkg, text, img, q)
+                      handler.post {
+                          busy = false
+                          if (g == gen) showReply(q, reply ?: "Kuch jawab nahi mila.")
+                      }
+                  }.start()
+              }
+
+              private fun showReply(q: String?, reply: String) {
+                  clearBoxes()
+                  val pts = ArrayList<String>()
+                  if (q != null) pts.add("Aap: $q")
+                  for (line in reply.split("\n")) {
+                      val t = line.trim().trimStart('•', '-', '*', ' ').trim()
+                      if (t.isNotEmpty()) pts.add(t)
+                  }
+                  val g = gen
+                  for ((i, p) in pts.take(8).withIndex()) {
+                      handler.postDelayed({
+                          if (g == gen) addBox(p, i, isStatus = (q != null && i == 0))
+                      }, i * 140L)
+                  }
+              }
+
+              private fun collect(n: AccessibilityNodeInfo?, sb: StringBuilder, d: Int) {
+                  if (n == null || d > 30 || sb.length > 6000) return
+                  if (n.isPassword) return
+                  if (n.isVisibleToUser) {
+                      val t = n.text?.toString() ?: n.contentDescription?.toString()
+                      if (!t.isNullOrBlank() && t.length < 600) sb.append(t.trim()).append('\n')
+                  }
+                  for (i in 0 until n.childCount) collect(n.getChild(i), sb, d + 1)
+              }
+
+              private fun errMsg(r: String): String =
+                  try { JSONObject(r).getJSONObject("error").getString("message").take(120) } catch (_: Exception) { "" }
+
+              private fun pickModels(key: String): List<String> {
+                  val sp = getSharedPreferences("gemai_cfg", Context.MODE_PRIVATE)
+                  val cachedModel = sp.getString("model", "") ?: ""
+                  val cachedList = sp.getString("models_cache", "") ?: ""
+                  val lastTs = sp.getLong("models_ts", 0L)
+                  val now = System.currentTimeMillis()
+                  val out = ArrayList<String>()
+
+                  if (cachedModel.isNotEmpty()) out.add(cachedModel)
+
+                  if (cachedList.isNotEmpty() && (now - lastTs) < 24 * 60 * 60 * 1000L) {
+                      for (m in cachedList.split(",")) if (m.isNotBlank() && m !in out) out.add(m)
+                  } else {
+                      try {
+                          val c = URL("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200")
+                              .openConnection() as HttpURLConnection
+                          c.setRequestProperty("x-goog-api-key", key)
+                          c.connectTimeout = 12000
+                          c.readTimeout = 15000
+                          if (c.responseCode in 200..299) {
+                              val arr = JSONObject(c.inputStream.bufferedReader().readText()).getJSONArray("models")
+                              val re = Regex("^models/gemini-([0-9.]+)-flash(-lite)?$")
+                              val found = ArrayList<Triple<Boolean, Double, String>>()
+                              for (i in 0 until arr.length()) {
+                                  val o = arr.getJSONObject(i)
+                                  val name = o.optString("name")
+                                  val m = re.find(name) ?: continue
+                                  val methods = o.optJSONArray("supportedGenerationMethods")?.toString() ?: ""
+                                  if (!methods.contains("generateContent")) continue
+                                  found.add(Triple(m.groupValues[2].isNotEmpty(), m.groupValues[1].toDoubleOrNull() ?: 0.0, name.removePrefix("models/")))
+                              }
+                              found.sortWith(compareByDescending<Triple<Boolean, Double, String>> { it.first }.thenByDescending { it.second })
+                              val names = found.map { it.third }.take(5)
+                              if (names.isNotEmpty()) {
+                                  sp.edit().putString("models_cache", names.joinToString(",")).putLong("models_ts", now).apply()
+                                  for (x in names) if (x !in out) out.add(x)
+                              }
+                          }
+                      } catch (_: Exception) {}
+                  }
+
+                  for (x in listOf("gemini-2.5-flash-lite", "gemini-2.5-flash")) {
+                      if (x !in out) out.add(x)
+                  }
+                  return out.take(5)
+              }
+
+              private fun askAI(pkg: String, text: String, img: String?, q: String?): String? {
+                  val sp = getSharedPreferences("gemai_cfg", Context.MODE_PRIVATE)
+                  val key = sp.getString("key", "") ?: ""
+                  if (key.isBlank()) return "Pehle GemAi app mein Gemini API key save karein."
+                  if (text.isBlank() && img == null) return "Is screen se kuch padh nahi paya."
+
+                  val task = if (q == null) {
+                      "User ne orb par tap karke screen ki smart jankari maangi hai: kaunsi app khuli hai, screen par kya dikh raha hai (post, video, chat, topic, naam, key numbers). "
+                  } else {
+                      "User ne screen ke baare mein ye sawal pucha hai. Screen ka context dekh kar seedha aur clear jawab do. "
+                  }
+
+                  val system = "Tum ek helpful AI assistant ho jo phone screen par orb ban kar rehta hai. " +
+                      "Tumhe screen ka screenshot aur text diya gaya hai. " + task +
+                      "Natural Hinglish (Roman Hindi) mein jawab do. Har point alag line mein likho, chhota (max 15 shabd). " +
+                      "Har line ke shuru mein clean tag lagao jaise [app] [screen] [summary] [answer]. " +
+                      "Max 6 points. Markdown (* ya #) bilkul use mat karo. Password, OTP ya bank details kabhi mat likho."
+
+                  var userText = "App: $pkg\nScreen text:\n$text"
+                  if (q != null) userText += "\nSawal: $q"
+
+                  val userParts = JSONArray().put(JSONObject().put("text", userText))
+                  if (img != null) {
+                      userParts.put(
+                          JSONObject().put(
+                              "inlineData",
+                              JSONObject().put("mimeType", "image/jpeg").put("data", img)
+                          )
+                      )
+                  }
+
+                  val body = JSONObject()
+                      .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
+                      .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", userParts)))
+                      .put("generationConfig", JSONObject().put("maxOutputTokens", 1200))
+
+                  val models = pickModels(key)
+                  var last = "API error aaya."
+
+                  for (m in models) {
+                      try {
+                          val c = URL("https://generativelanguage.googleapis.com/v1beta/models/$m:generateContent")
+                              .openConnection() as HttpURLConnection
+                          c.requestMethod = "POST"
+                          c.setRequestProperty("x-goog-api-key", key)
+                          c.setRequestProperty("content-type", "application/json")
+                          c.connectTimeout = 15000
+                          c.readTimeout = 45000
+                          c.doOutput = true
+                          c.outputStream.use { it.write(body.toString().toByteArray()) }
+
+                          val code = c.responseCode
+                          val stream = if (code in 200..299) c.inputStream else c.errorStream
+                          val resp = stream?.bufferedReader()?.readText() ?: ""
+
+                          if (code in 200..299) {
+                              val parts = JSONObject(resp).getJSONArray("candidates").getJSONObject(0)
+                                  .getJSONObject("content").getJSONArray("parts")
+                              val sb = StringBuilder()
+                              for (i in 0 until parts.length()) sb.append(parts.getJSONObject(i).optString("text"))
+                              val out = sb.toString().trim()
+                              if (out.isNotEmpty()) {
+                                  sp.edit().putString("model", m).apply()
+                                  return out
+                              }
+                          } else if (code == 429) {
+                              return "Rate limit hit ho gayi (429). Thoda ruk kar dobara try karein."
+                          } else {
+                              last = "API error $code: " + errMsg(resp)
+                          }
+                      } catch (ex: Exception) {
+                          last = "Network error: " + (ex.message ?: "connection check karein")
+                      }
+                  }
+                  return last
+              }
+
+              override fun onAccessibilityEvent(e: AccessibilityEvent?) {}
+              override fun onInterrupt() {}
+
+              override fun onDestroy() {
+                  if (::wm.isInitialized) {
+                      clearBoxes()
+                      inputView?.let { try { wm.removeView(it) } catch (_: Exception) {} }
+                      orb?.let { try { wm.removeView(it) } catch (_: Exception) {}; it.destroy() }
+                  }
+                  super.onDestroy()
+              }
+          }
+          ORB_EOF
+
+          cat > 'app/src/main/res/values/strings.xml' <<'ORB_EOF'
+          <resources>
+              <string name="app_name">GemAi</string>
+              <string name="service_desc">GemAi floating orb par tap karne se screen analyze karke smart jawab deta hai.</string>
+          </resources>
+          ORB_EOF
+
+          cat > 'app/src/main/res/xml/accessibility_config.xml' <<'ORB_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:description="@string/service_desc"
+              android:accessibilityEventTypes="typeWindowStateChanged"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:accessibilityFlags="flagIncludeNotImportantViews"
+              android:canRetrieveWindowContent="true"
+              android:canTakeScreenshot="true"
+              android:notificationTimeout="500" />
+          ORB_EOF
+
+          cat > 'build.gradle.kts' <<'ORB_EOF'
+          plugins {
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+          }
+          ORB_EOF
+
+          cat > 'gradle.properties' <<'ORB_EOF'
+          org.gradle.jvmargs=-Xmx2g
+          android.useAndroidX=true
+          ORB_EOF
+
+          cat > 'gradle/wrapper/gradle-wrapper.properties' <<'ORB_EOF'
+          distributionBase=GRADLE_USER_HOME
+          distributionPath=wrapper/dists
+          distributionUrl=https\://services.gradle.org/distributions/gradle-8.7-bin.zip
+          zipStoreBase=GRADLE_USER_HOME
+          zipStorePath=wrapper/dists
+          ORB_EOF
+
+          cat > 'settings.gradle.kts' <<'ORB_EOF'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "GemAi"
+          include(":app")
+          ORB_EOF
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GemAi-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
